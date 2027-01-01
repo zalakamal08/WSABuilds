@@ -13,19 +13,28 @@ patches the copy you download from the official release.
 
 LTS 8 already has the ARM fix but has no KernelSU version. If you are happy with Magisk, use LTS 8 instead.
 
-## How to use
+## Easy install
 
-You need Windows 11 x64, Python 3.8 or newer, 7-Zip, and about 10 GB of free space.
+You need Windows 11 x64, virtualization turned on in the BIOS, and 10 GB of free space on an NTFS drive.
 
-1. Download [the KernelSU build](https://github.com/MustardChef/WSABuilds/releases/download/Windows_11_2407.40000.4.0_LTS_7_HOTFIX_1/WSA_2407.40000.4.0_x64_Release-Nightly-with-KernelSU-v2.1.2-MindTheGapps-13.0-RemovedAmazon.7z).
+1. Download `WSA-KernelSU-Installer.zip` from [Releases](https://github.com/zalakamal08/WSABuilds/releases/latest) and extract it.
+2. Double-click `Install-WSA.cmd` and accept the administrator prompt.
+3. It downloads the official build (about 640 MB), verifies it, patches it and installs it to `C:\WSA`. Keep that folder, because WSA runs from it.
+4. In WSA, install the [KernelSU 2.1.2 manager](https://github.com/tiann/KernelSU/releases/tag/v2.1.2) APK to manage root.
+
+If WSA is already installed, the installer stops without changing it. Back up your data and uninstall the old one first.
+Windows may warn about the file because it is not signed. You can read both scripts before running them.
+To use another folder, run `Install-WSA.cmd -Folder D:\WSA`.
+
+## Manual install
+
+1. Download [the KernelSU build](https://github.com/MustardChef/WSABuilds/releases/download/Windows_11_2407.40000.4.0_LTS_7_HOTFIX_1/WSA_2407.40000.4.0_x64_Release-Nightly-with-KernelSU-v2.1.2-MindTheGapps-13.0-RemovedAmazon.7z) and extract it to a permanent folder, such as `C:\WSA`.
    SHA-256: `c723c4ccdd03ec7afd7f38eab6c75dfbaff432272912ea9dad2f24d3c0fc1bae`
-2. Extract it to a permanent folder, such as `C:\WSA`. Windows runs WSA from there, so do not delete it later.
-3. If WSA is already installed, back up your data and shut WSA down.
-4. Run `python patch_wsa.py C:\WSA --check`, then `python patch_wsa.py C:\WSA`.
-5. Run `Run.bat` in that folder.
-6. Install the [KernelSU 2.1.2 manager](https://github.com/tiann/KernelSU/releases/tag/v2.1.2) to manage root.
+2. If WSA is already installed, back up your data and shut WSA down.
+3. With Python 3.8 or newer, run `python patch_wsa.py C:\WSA --check`, then `python patch_wsa.py C:\WSA`.
+4. Run `Run.bat` in that folder.
 
-To undo it, shut WSA down and restore the two `.bak` files.
+To undo the manual patch, shut WSA down and restore the two `.bak` files. To remove WSA, uninstall it in Windows Settings, then delete the folder.
 
 ## What was tested
 
@@ -35,6 +44,9 @@ On one PC: Windows 11 Pro 25H2, build 26200.9711, AMD Ryzen 5 7535HS, January 20
 - KernelSU root (`uid=0`) with SELinux enforcing
 - Play Store sign-in, Chrome, Firefox, and a photo with Open Camera
 - VLC arm64-v8a and armeabi-v7a start with the patched libraries loaded (playback not tested)
+
+The installer's download, verification and patching were tested. Its final install step was not run end to end;
+the tested WSA above was registered with the same Windows command.
 
 Not tested: the unpatched build on the same PC, other PCs, long-term use, and games.
 
