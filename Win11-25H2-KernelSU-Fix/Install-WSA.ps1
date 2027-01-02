@@ -4,8 +4,9 @@ Downloads the official WSABuilds KernelSU build, verifies it, patches it and ins
   Install-WSA.cmd -Folder D:\WSA       install to another NTFS folder
   Install-WSA.cmd -NoInstall           download and patch only
   Install-WSA.cmd -Archive file.7z     use an archive you already downloaded
+  Install-WSA.cmd -FixAdbPort          only fix "connection refused" from adb; WSA can already be installed
 #>
-param([string]$Folder = 'C:\WSA', [string]$Archive, [switch]$NoInstall)
+param([string]$Folder = 'C:\WSA', [string]$Archive, [switch]$NoInstall, [switch]$FixAdbPort)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $Url = 'https://github.com/MustardChef/WSABuilds/releases/download/Windows_11_2407.40000.4.0_LTS_7_HOTFIX_1/WSA_2407.40000.4.0_x64_Release-Nightly-with-KernelSU-v2.1.2-MindTheGapps-13.0-RemovedAmazon.7z'
@@ -19,6 +20,52 @@ $Files = @(
 )
 function Step($t) { Write-Host "`n== $t" -ForegroundColor Cyan }
 function Hash($p) { (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLower() }
+
+
+# Hyper-V, WSL and Docker make Windows reserve random port blocks. If one covers WSA's adb port,
+# adb gets "connection refused". A permanent reservation keeps the port free for WSA.
+function Get-PortBlock([int]$Port) {
+    foreach ($line in (netsh.exe int ipv4 show excludedportrange protocol=tcp)) {
+        if ($line -match '^\s*(\d+)\s+(\d+)\s*(\*?)' -and [int]$Matches[1] -le $Port -and [int]$Matches[2] -ge $Port) {
+            if ($Matches[3]) { return 'ours' } else { return 'windows' }
+        }
+    }
+    'free'
+}
+function Add-PortReservation([int]$Port) {
+    netsh.exe int ipv4 add excludedportrange protocol=tcp startport=$Port numberofports=1 store=persistent | Out-Null
+    (Get-PortBlock $Port) -eq 'ours'
+}
+function Protect-AdbPort([int]$Port = 58526) {
+    $state = Get-PortBlock $Port
+    if ($state -eq 'ours') { Write-Host "  OK port $Port is already reserved for WSA"; return $true }
+    if ($state -eq 'free') {
+        if (Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue) {
+            Write-Warning "Port $Port is in use, probably by WSA. Turn WSA off, then run: Install-WSA.cmd -FixAdbPort"
+            return $false
+        }
+        $ok = Add-PortReservation $Port
+    } else {
+        Write-Host '  Windows is holding the port. Restarting its NAT service; WSL and Docker may lose network for a few seconds.'
+        $ok = $false
+        try {
+            # Stopping can hang, so do not wait for it: retry while it releases the port.
+            $stop = Start-Process sc.exe -ArgumentList 'stop winnat' -WindowStyle Hidden -PassThru
+            for ($i = 0; $i -lt 15 -and -not $ok; $i++) { Start-Sleep 1; if ((Get-PortBlock $Port) -eq 'free') { $ok = Add-PortReservation $Port } }
+            if (-not $stop.HasExited) { $stop.Kill() }
+        } finally {
+            for ($i = 0; $i -lt 10; $i++) {
+                if ((Get-Service winnat).Status -eq 'Running') { break }
+                sc.exe start winnat | Out-Null
+                Start-Sleep 1
+            }
+            if ((Get-Service winnat).Status -ne 'Running') { Write-Warning 'The Windows NAT service did not start again. Restart Windows to restore WSL and Docker networking.' }
+        }
+    }
+    if ($ok) { Write-Host "  OK port $Port is reserved for WSA" }
+    else { Write-Warning "Port $Port could not be reserved. If adb is refused, restart Windows, then run this before starting WSL or Docker: Install-WSA.cmd -FixAdbPort" }
+    return $ok
+}
 
 function Main {
     Step 'Checking this PC'
@@ -66,6 +113,9 @@ function Main {
     }
     if ($NoInstall) { Write-Host "`nPatched build is in $Folder" -ForegroundColor Green; return }
 
+    Step 'Reserving the adb port'
+    try { [void](Protect-AdbPort) } catch { Write-Warning "The adb port was not reserved: $($_.Exception.Message)" }
+
     Step 'Installing'
     reg.exe add 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock' /t REG_DWORD /f /v AllowDevelopmentWithoutDevLicense /d 1 | Out-Null
     [xml]$m = Get-Content -LiteralPath "$Folder\AppxManifest.xml"
@@ -76,14 +126,18 @@ function Main {
     Add-AppxPackage -ForceApplicationShutdown -ForceUpdateFromAnyVersion -Register "$Folder\AppxManifest.xml"
     if ($own) { Remove-Item -LiteralPath $Archive }
     Write-Host "`nDone. WSA is in your Start menu. Do not delete $Folder, WSA runs from it." -ForegroundColor Green
+    Write-Host 'To use adb, turn on Developer mode in the WSA settings, then run: adb connect 127.0.0.1:58526'
     Start-Process 'wsa://com.android.vending'
 }
 
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $NoInstall -and -not $admin) {
     $a = "-NoProfile -ExecutionPolicy Bypass -NoExit -File `"$PSCommandPath`" -Folder `"$($Folder.TrimEnd('\'))`""
+    if ($FixAdbPort) { $a += ' -FixAdbPort' }
     if ($Archive) { $a += " -Archive `"$((Resolve-Path -LiteralPath $Archive).Path)`"" }
     try { Start-Process powershell.exe -Verb RunAs -ArgumentList $a; Write-Host 'Continuing in the administrator window.' } catch { Write-Host 'Administrator permission is needed to install WSA.' -ForegroundColor Red; exit 1 }
     exit 0
 }
-try { Main } catch { Write-Host "`nERROR: $($_.Exception.Message)" -ForegroundColor Red; exit 1 }
+try {
+    if ($FixAdbPort) { Step 'Reserving the adb port'; if (-not (Protect-AdbPort)) { exit 1 } } else { Main }
+} catch { Write-Host "`nERROR: $($_.Exception.Message)" -ForegroundColor Red; exit 1 }

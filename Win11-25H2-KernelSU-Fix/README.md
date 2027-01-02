@@ -26,6 +26,22 @@ If WSA is already installed, the installer stops without changing it. Back up yo
 Windows may warn about the file because it is not signed. You can read both scripts before running them.
 To use another folder, run `Install-WSA.cmd -Folder D:\WSA`.
 
+## Using adb
+
+Turn on Developer mode in the WSA settings, then run `adb connect 127.0.0.1:58526` and allow the prompt in WSA.
+
+If you get "connection refused" while WSA is running with Developer mode on, Windows may have reserved port 58526 for
+Hyper-V, WSL or Docker. The installer prevents this by reserving the port for WSA. If you installed WSA another way or
+with v1.0, turn WSA off and run this once:
+
+```
+Install-WSA.cmd -FixAdbPort
+```
+
+If Windows is already holding the port, WSL and Docker may lose network for a few seconds while it is released.
+To undo it, run this as administrator:
+`netsh int ipv4 delete excludedportrange protocol=tcp startport=58526 numberofports=1`
+
 ## Manual install
 
 1. Download [the KernelSU build](https://github.com/MustardChef/WSABuilds/releases/download/Windows_11_2407.40000.4.0_LTS_7_HOTFIX_1/WSA_2407.40000.4.0_x64_Release-Nightly-with-KernelSU-v2.1.2-MindTheGapps-13.0-RemovedAmazon.7z) and extract it to a permanent folder, such as `C:\WSA`.
